@@ -1,0 +1,1443 @@
+#include <windows.h>
+#include <GL/glut.h>
+#include <math.h>
+
+
+
+#define PI 3.14159265f
+#define MAX_SNOW 300
+#define MAX_SMOKE 90
+
+
+
+int isDay = 0;
+int snowOn = 1;
+int carMoving = 1;
+int windOn = 0;
+int fogOn = 0;
+int auroraOn = 0;
+int lampOn = 1;
+int fireplaceOn = 1;
+
+
+
+float car1X = -100.0f;
+float car2X = 400.0f;
+float busX = -300.0f;
+float boatX = 100.0f;
+float boat2X = 620.0f;
+
+
+
+float cloudShift = 0.0f;
+float auroraPhase = 0.0f;
+int frame = 0;
+
+
+
+float snowflakes[MAX_SNOW][4];
+float smoke[MAX_SMOKE][5];
+
+
+
+void drawCircle(float x, float y, float radius) {
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(x, y);
+    for (int i = 0; i <= 100; i++) {
+        float angle = 2.0f * PI * i / 100;
+        float dx = radius * cos(angle);
+        float dy = radius * sin(angle);
+        glVertex2f(x + dx, y + dy);
+    }
+    glEnd();
+}
+
+
+
+void drawRectangle(float x1, float y1, float x2, float y2) {
+    glBegin(GL_QUADS);
+    glVertex2f(x1, y1);
+    glVertex2f(x2, y1);
+    glVertex2f(x2, y2);
+    glVertex2f(x1, y2);
+    glEnd();
+}
+
+
+
+void init(void) {
+    int i;
+
+
+
+    for (i = 0; i < MAX_SNOW; i++) {
+        snowflakes[i][0] = (float)((i * 37) % 800);
+        snowflakes[i][1] = (float)((i * 53) % 600);
+        snowflakes[i][2] = 1.0f + (float)(i % 4);
+        snowflakes[i][3] = 2.0f + (float)(i % 4);
+    }
+
+
+
+    for (i = 0; i < MAX_SMOKE; i++) {
+        int c = i % 3;
+        if (c == 0) {
+            smoke[i][3] = 96.0f;
+            smoke[i][4] = 223.0f;
+        } else if (c == 1) {
+            smoke[i][3] = 199.0f;
+            smoke[i][4] = 210.0f;
+        } else {
+            smoke[i][3] = 330.0f;
+            smoke[i][4] = 211.0f;
+        }
+        smoke[i][0] = smoke[i][3] + (float)((i % 5) - 2);
+        smoke[i][1] = smoke[i][4] + (float)((i * 13) % 60);
+        smoke[i][2] = (float)(i % 8);
+    }
+
+
+
+    glClearColor(0.08f, 0.10f, 0.18f, 1.0f);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0.0, 800.0, 0.0, 600.0);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+
+
+void drawSky(void) {
+    if (isDay) {
+        glBegin(GL_QUADS);
+        glColor3f(0.50f, 0.70f, 0.90f);
+        glVertex2f(0, 600);
+        glVertex2f(800, 600);
+        glColor3f(0.80f, 0.90f, 1.00f);
+        glVertex2f(800, 340);
+        glVertex2f(0, 340);
+        glEnd();
+    } else {
+        glBegin(GL_QUADS);
+        glColor3f(0.05f, 0.05f, 0.20f);
+        glVertex2f(0, 600);
+        glVertex2f(800, 600);
+        glColor3f(0.10f, 0.15f, 0.35f);
+        glVertex2f(800, 340);
+        glVertex2f(0, 340);
+        glEnd();
+    }
+}
+
+
+
+void drawSunOrMoon(void) {
+    if (isDay) {
+        glColor3f(0.95f, 0.90f, 0.42f);
+        drawCircle(690, 495, 58);
+        glColor3f(1.00f, 0.96f, 0.58f);
+        drawCircle(690, 495, 35);
+    } else {
+        glColor3f(0.18f, 0.18f, 0.30f);
+        drawCircle(690, 495, 72);
+        glColor3f(0.96f, 0.96f, 0.84f);
+        drawCircle(690, 495, 50);
+        glColor3f(0.84f, 0.84f, 0.70f);
+        drawCircle(675, 510, 8);
+        drawCircle(705, 485, 6);
+    }
+}
+
+
+
+void drawStars(void) {
+    if (isDay) return;
+
+
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    glPointSize(2.0f);
+    glBegin(GL_POINTS);
+    glVertex2f(100, 550);
+    glVertex2f(200, 580);
+    glVertex2f(300, 540);
+    glVertex2f(400, 570);
+    glVertex2f(500, 520);
+    glVertex2f(600, 560);
+    glVertex2f(700, 530);
+    glVertex2f(150, 480);
+    glVertex2f(250, 510);
+    glVertex2f(350, 470);
+    glVertex2f(450, 500);
+    glVertex2f(550, 460);
+    glVertex2f(650, 490);
+    glVertex2f(750, 450);
+    glEnd();
+    glPointSize(1.0f);
+}
+
+
+
+void drawAurora(void) {
+    int s, j;
+
+
+
+    if (!auroraOn || isDay) return;
+
+
+
+    for (s = 0; s < 3; s++) {
+        float xOff = 50.0f + s * 250.0f;
+        float ph = auroraPhase + s * 1.2f;
+
+
+
+        if (s == 0) glColor3f(0.05f, 0.55f, 0.32f);
+        if (s == 1) glColor3f(0.05f, 0.42f, 0.60f);
+        if (s == 2) glColor3f(0.28f, 0.12f, 0.55f);
+
+
+
+        glBegin(GL_TRIANGLE_STRIP);
+        for (j = 0; j <= 20; j++) {
+            float t = (float)j / 20.0f;
+            float x = xOff + 250.0f * t;
+            float yB = 400.0f + 20.0f * sin(ph + t * 4.0f);
+            float yT = 550.0f + 30.0f * sin(ph * 1.3f + t * 3.0f);
+            glVertex2f(x, yT);
+            glVertex2f(x, yB);
+        }
+        glEnd();
+    }
+}
+
+
+
+void drawClouds(void) {
+    float b = isDay ? 1.0f : 0.35f;
+    float x1 = 90.0f + cloudShift;
+    float x2 = 310.0f + cloudShift;
+    float x3 = 560.0f + cloudShift;
+    float x4 = -170.0f + cloudShift;
+
+
+
+    if (x1 > 900) x1 -= 1050;
+    if (x2 > 900) x2 -= 1050;
+    if (x3 > 900) x3 -= 1050;
+    if (x4 > 900) x4 -= 1050;
+
+
+
+    glColor3f(b * 0.86f, b * 0.90f, b * 1.02f);
+    drawCircle(x1, 515, 24);
+    drawCircle(x1 + 32, 528, 34);
+    drawCircle(x1 + 70, 518, 26);
+    drawRectangle(x1 - 22, 500, x1 + 92, 516);
+
+
+
+    glColor3f(b * 0.76f, b * 0.82f, b * 0.96f);
+    drawCircle(x2, 485, 20);
+    drawCircle(x2 + 34, 498, 36);
+    drawCircle(x2 + 78, 490, 28);
+    drawCircle(x2 + 112, 482, 18);
+    drawRectangle(x2 - 16, 470, x2 + 125, 486);
+
+
+
+    glColor3f(b * 0.90f, b * 0.92f, b);
+    drawCircle(x3, 530, 26);
+    drawCircle(x3 + 42, 542, 30);
+    drawCircle(x3 + 82, 532, 23);
+    drawRectangle(x3 - 24, 516, x3 + 102, 532);
+
+
+
+    glColor3f(b * 0.70f, b * 0.78f, b * 0.94f);
+    drawCircle(x4, 555, 18);
+    drawCircle(x4 + 28, 565, 25);
+    drawCircle(x4 + 58, 556, 22);
+    drawCircle(x4 + 86, 548, 17);
+    drawRectangle(x4 - 14, 542, x4 + 100, 556);
+}
+
+
+
+void drawMountains(void) {
+    float shade = isDay ? 1.0f : 0.5f;
+    float sc = isDay ? 1.0f : 0.7f;
+
+
+
+    glColor3f(0.3f * shade, 0.35f * shade, 0.45f * shade);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(0, 340);
+    glVertex2f(150, 520);
+    glVertex2f(300, 340);
+    glVertex2f(200, 340);
+    glVertex2f(400, 550);
+    glVertex2f(600, 340);
+    glVertex2f(500, 340);
+    glVertex2f(700, 500);
+    glVertex2f(800, 340);
+    glEnd();
+
+
+
+    glColor3f(0.9f * sc, 0.93f * sc, 0.98f * sc);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(150, 520);
+    glVertex2f(117, 480);
+    glVertex2f(183, 480);
+    glVertex2f(400, 550);
+    glVertex2f(352, 500);
+    glVertex2f(448, 500);
+    glVertex2f(700, 500);
+    glVertex2f(656, 465);
+    glVertex2f(722, 465);
+    glEnd();
+
+
+
+    glColor3f(0.25f * shade, 0.30f * shade, 0.40f * shade);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-50, 340);
+    glVertex2f(100, 460);
+    glVertex2f(250, 340);
+    glVertex2f(350, 340);
+    glVertex2f(550, 480);
+    glVertex2f(750, 340);
+    glEnd();
+
+
+
+    glColor3f(0.95f * sc, 0.97f * sc, 1.0f * sc);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(100, 460);
+    glVertex2f(63, 430);
+    glVertex2f(138, 430);
+    glVertex2f(550, 480);
+    glVertex2f(500, 445);
+    glVertex2f(600, 445);
+    glEnd();
+}
+
+
+
+void drawRiver(void) {
+    int i;
+    float shade = isDay ? 1.0f : 0.6f;
+
+
+
+    glBegin(GL_QUADS);
+    glColor3f(0.65f * shade, 0.78f * shade, 0.85f * shade);
+    glVertex2f(0, 280);
+    glVertex2f(800, 280);
+    glColor3f(0.75f * shade, 0.85f * shade, 0.90f * shade);
+    glVertex2f(800, 340);
+    glVertex2f(0, 340);
+    glEnd();
+
+
+
+    glColor3f(0.88f * shade, 0.93f * shade, 0.96f * shade);
+    for (i = 0; i < 18; i++) {
+        float x = (float)((int)(i * 50.0f + frame * 0.1f) % 850) - 25.0f;
+        float y = 295.0f + (i % 4) * 11.0f;
+        glBegin(GL_LINES);
+        glVertex2f(x, y);
+        glVertex2f(x + 22, y);
+        glEnd();
+    }
+}
+
+
+
+void drawBoat(void)
+{
+    int i;
+
+
+
+  float bx[2] = { boatX, boat2X };
+float by[2] = { 305.0f, 322.0f };
+float bs[2] = { 1.0f, 0.85f };
+
+
+
+
+
+    float shade = isDay ? 1.0f : 0.6f;
+
+
+
+    for(i = 0; i < 2; i++)
+    {
+        float x = bx[i];
+        float y = by[i];
+        float s = bs[i];
+
+
+
+      // ================= HULL =================
+glColor3f(0.20f * shade, 0.25f * shade, 0.35f * shade);
+
+
+
+glBegin(GL_POLYGON);
+    glVertex2f(x, y);
+    glVertex2f(x + 120 * s, y);
+    glVertex2f(x + 140 * s, y + 28 * s);
+    glVertex2f(x-20, y + 28 * s);
+glEnd();
+
+
+
+        // ================= LOWER BODY =================
+        glColor3f(0.85f * shade, 0.88f * shade, 0.92f * shade);
+
+
+
+        drawRectangle(
+            x + 20 * s, y + 28 * s,
+            x + 120 * s, y + 70 * s
+        );
+
+
+
+        // ================= TOP CABIN =================
+        glColor3f(0.75f * shade, 0.78f * shade, 0.85f * shade);
+
+
+
+        drawRectangle(
+            x + 45 * s, y + 70 * s,
+            x + 100 * s, y + 105 * s
+        );
+
+
+
+        // ================= WINDOWS =================
+        int w;
+
+
+
+        glColor3f(0.60f * shade, 0.85f * shade, 1.0f * shade);
+
+
+
+        for(w = 0; w < 4; w++)
+        {
+            drawRectangle(
+                x + 30 * s + w * 22 * s,
+                y + 40 * s,
+                x + 42 * s + w * 22 * s,
+                y + 55 * s
+            );
+        }
+
+
+
+        // ================= CABIN WINDOWS =================
+        for(w = 0; w < 2; w++)
+        {
+            drawRectangle(
+                x + 55 * s + w * 22 * s,
+                y + 80 * s,
+                x + 68 * s + w * 22 * s,
+                y + 92 * s
+            );
+        }
+
+
+
+        // ================= SMOKE STACK =================
+        glColor3f(0.35f * shade, 0.10f * shade, 0.10f * shade);
+
+
+
+        drawRectangle(
+            x + 85 * s, y + 105 * s,
+            x + 98 * s, y + 145 * s
+        );
+
+
+
+        // Top cap
+        glColor3f(0.15f * shade, 0.15f * shade, 0.15f * shade);
+
+
+
+        drawRectangle(
+            x + 82 * s, y + 145 * s,
+            x + 101 * s, y + 152 * s
+        );
+
+
+
+        // ================= FRONT LIGHT =================
+        glColor3f(1.0f, 0.95f, 0.70f);
+
+
+
+        drawCircle(
+            x + 120 * s,
+            y + 48 * s,
+            4 * s
+        );
+
+
+
+        // ================= WATER TRAIL =================
+        glColor3f(0.85f * shade, 0.92f * shade, 0.96f * shade);
+
+
+
+        glBegin(GL_LINES);
+
+
+
+            glVertex2f(x - 25 * s, y - 3 * s);
+            glVertex2f(x + 35 * s, y - 3 * s);
+
+
+
+            glVertex2f(x - 20 * s, y - 7 * s);
+            glVertex2f(x + 25 * s, y - 7 * s);
+
+
+
+        glEnd();
+    }
+}
+void drawGround(void) {
+    float shade = isDay ? 1.0f : 0.6f;
+
+
+
+    glColor3f(0.90f * shade, 0.93f * shade, 0.96f * shade);
+    drawRectangle(0, 0, 800, 190);
+    glColor3f(0.92f * shade, 0.95f * shade, 0.98f * shade);
+    drawRectangle(0, 338, 800, 350);
+    drawRectangle(0, 268, 800, 280);
+}
+
+
+
+void drawRoad(void) {
+    int i;
+    float shade = isDay ? 1.0f : 0.5f;
+
+
+
+    glBegin(GL_QUADS);
+    glColor3f(0.35f * shade, 0.38f * shade, 0.42f * shade);
+    glVertex2f(0, 200);
+    glVertex2f(800, 200);
+    glColor3f(0.45f * shade, 0.48f * shade, 0.52f * shade);
+    glVertex2f(800, 265);
+    glVertex2f(0, 265);
+    glEnd();
+
+
+
+    glColor3f(0.82f, 0.82f, 0.18f);
+    for (i = 0; i < 24; i++) {
+        float x = i * 38.0f;
+        drawRectangle(x, 231, x + 20, 233);
+    }
+}
+
+
+
+void draw3DHouse(float x, float y, float w, float h,
+                 float wr, float wg, float wb,
+                 float rr, float rg, float rb,
+                 int chimney, float chOffX) {
+    float shade = isDay ? 1.0f : 0.6f;
+    float sc = isDay ? 1.0f : 0.7f;
+    float mid = x + w * 0.5f;
+    float roofH = h * 0.45f;
+    float sideX = w * 0.25f;
+    float sideY = h * 0.15f;
+    float overhang = w * 0.12f;
+    float doorW = w * 0.12f;
+    float doorH = h * 0.32f;
+    float winW = w * 0.22f;
+    float winH = h * 0.20f;
+    float winY = y + h * 0.42f;
+    float winL = x + w * 0.10f;
+    float winR = x + w - w * 0.10f - winW;
+    float ft = 1.5f;
+
+
+
+    glColor3f(wr * shade, wg * shade, wb * shade);
+    drawRectangle(x, y, x + w, y + h);
+
+
+
+    glColor3f(wr * 0.8f * shade, wg * 0.8f * shade, wb * 0.8f * shade);
+    glBegin(GL_QUADS);
+    glVertex2f(x + w, y);
+    glVertex2f(x + w, y + h);
+    glVertex2f(x + w + sideX, y + h - sideY);
+    glVertex2f(x + w + sideX, y - sideY);
+    glEnd();
+
+
+
+    glColor3f(0.18f * shade, 0.14f * shade, 0.12f * shade);
+    glBegin(GL_LINES);
+    glVertex2f(x + w, y);
+    glVertex2f(x + w + sideX, y - sideY);
+    glVertex2f(x + w, y + h);
+    glVertex2f(x + w + sideX, y + h - sideY);
+    glEnd();
+
+
+
+    glColor3f(rr * shade, rg * shade, rb * shade);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(x - overhang, y + h);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(x + w + overhang, y + h);
+    glEnd();
+
+
+
+    glColor3f(rr * 0.7f * shade, rg * 0.7f * shade, rb * 0.7f * shade);
+    glBegin(GL_QUADS);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(x + w + overhang, y + h);
+    glVertex2f(x + w + sideX + overhang, y + h - sideY);
+    glVertex2f(mid + sideX, y + h + roofH - sideY);
+    glEnd();
+
+
+
+    glColor3f(0.16f * shade, 0.10f * shade, 0.08f * shade);
+    glBegin(GL_LINES);
+    glVertex2f(x - overhang, y + h);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(x + w + overhang, y + h);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(mid + sideX, y + h + roofH - sideY);
+    glEnd();
+
+
+
+    glColor3f(0.95f * sc, 0.97f * sc, 1.0f * sc);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(x - overhang, y + h + 5);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(x + w + overhang, y + h + 5);
+    glEnd();
+
+
+
+    glBegin(GL_QUADS);
+    glVertex2f(mid, y + h + roofH);
+    glVertex2f(x + w + overhang, y + h + 5);
+    glVertex2f(x + w + sideX + overhang, y + h - sideY + 5);
+    glVertex2f(mid + sideX, y + h + roofH - sideY);
+    glEnd();
+
+
+
+    if (chimney) {
+        float chimW = w * 0.15f;
+        float chimH = roofH * 1.2f;
+        float chimBase = y + h + roofH * 0.35f;
+
+
+
+        glColor3f(0.40f * shade, 0.20f * shade, 0.13f * shade);
+        drawRectangle(x + chOffX, chimBase, x + chOffX + chimW, chimBase + chimH);
+        glColor3f(0.30f * shade, 0.14f * shade, 0.09f * shade);
+        drawRectangle(x + chOffX - 2, chimBase + chimH - 2, x + chOffX + chimW + 2, chimBase + chimH + 2);
+        glColor3f(0.95f * sc, 0.97f * sc, 1.0f * sc);
+        drawRectangle(x + chOffX - 2, chimBase + chimH - 8,
+                      x + chOffX + chimW + 2, chimBase + chimH);
+    }
+
+
+
+    glColor3f(0.30f * shade, 0.18f * shade, 0.08f * shade);
+    drawRectangle(mid - doorW, y, mid + doorW, y + doorH);
+    glColor3f(0.7f * shade, 0.6f * shade, 0.2f * shade);
+    drawCircle(mid + doorW - 3, y + doorH * 0.5f, 1.5f);
+    glColor3f(0.18f * shade, 0.10f * shade, 0.05f * shade);
+    glBegin(GL_LINES);
+    glVertex2f(mid, y);
+    glVertex2f(mid, y + doorH);
+    glEnd();
+
+
+
+    glColor3f(isDay ? 0.80f : 0.95f, isDay ? 0.86f : 0.82f, isDay ? 0.65f : 0.28f);
+    drawRectangle(winL, winY, winL + winW, winY + winH);
+    drawRectangle(winR, winY, winR + winW, winY + winH);
+
+
+
+    glColor3f(0.25f * shade, 0.18f * shade, 0.10f * shade);
+    drawRectangle(winL - ft, winY - ft, winL + winW + ft, winY);
+    drawRectangle(winL - ft, winY + winH, winL + winW + ft, winY + winH + ft);
+    drawRectangle(winL - ft, winY - ft, winL, winY + winH + ft);
+    drawRectangle(winL + winW, winY - ft, winL + winW + ft, winY + winH + ft);
+    drawRectangle(winL, winY + winH * 0.5f - ft * 0.5f, winL + winW, winY + winH * 0.5f + ft * 0.5f);
+    drawRectangle(winL + winW * 0.5f - ft * 0.5f, winY, winL + winW * 0.5f + ft * 0.5f, winY + winH);
+
+
+
+    drawRectangle(winR - ft, winY - ft, winR + winW + ft, winY);
+    drawRectangle(winR - ft, winY + winH, winR + winW + ft, winY + winH + ft);
+    drawRectangle(winR - ft, winY - ft, winR, winY + winH + ft);
+    drawRectangle(winR + winW, winY - ft, winR + winW + ft, winY + winH + ft);
+    drawRectangle(winR, winY + winH * 0.5f - ft * 0.5f, winR + winW, winY + winH * 0.5f + ft * 0.5f);
+    drawRectangle(winR + winW * 0.5f - ft * 0.5f, winY, winR + winW * 0.5f + ft * 0.5f, winY + winH);
+
+
+
+    glColor3f(0.75f * shade, 0.80f * shade, 0.88f * shade);
+    glBegin(GL_QUADS);
+    glVertex2f(x + w + sideX * 0.34f, y + h * 0.42f - sideY * 0.34f);
+    glVertex2f(x + w + sideX * 0.74f, y + h * 0.42f - sideY * 0.52f);
+    glVertex2f(x + w + sideX * 0.74f, y + h * 0.60f - sideY * 0.52f);
+    glVertex2f(x + w + sideX * 0.34f, y + h * 0.60f - sideY * 0.34f);
+    glEnd();
+
+
+
+    if (!isDay && lampOn) {
+        glColor3f(1.0f, 0.76f, 0.18f);
+        drawRectangle(winL + winW * 0.18f, winY + winH * 0.18f, winL + winW * 0.82f, winY + winH * 0.82f);
+        drawRectangle(winR + winW * 0.18f, winY + winH * 0.18f, winR + winW * 0.82f, winY + winH * 0.82f);
+
+
+
+        glColor3f(0.25f * shade, 0.18f * shade, 0.10f * shade);
+        drawRectangle(winL, winY + winH * 0.5f - ft * 0.5f, winL + winW, winY + winH * 0.5f + ft * 0.5f);
+        drawRectangle(winL + winW * 0.5f - ft * 0.5f, winY, winL + winW * 0.5f + ft * 0.5f, winY + winH);
+        drawRectangle(winR, winY + winH * 0.5f - ft * 0.5f, winR + winW, winY + winH * 0.5f + ft * 0.5f);
+        drawRectangle(winR + winW * 0.5f - ft * 0.5f, winY, winR + winW * 0.5f + ft * 0.5f, winY + winH);
+    }
+
+
+
+    glColor3f(0.92f * sc, 0.95f * sc, 1.0f * sc);
+    drawRectangle(x - 5, y - 2, x + w + sideX + 5, y + 4);
+}
+
+
+
+void drawIgloo(void) {
+    int i;
+    float shade = isDay ? 1.0f : 0.6f;
+    float cx = 690.0f;
+    float by = 118.0f;
+    float r = 58.0f;
+
+
+
+    glColor3f(0.90f * shade, 0.93f * shade, 0.96f * shade);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, by);
+    for (i = 0; i <= 100; i++) {
+        float a = PI * i / 100.0f;
+        glVertex2f(cx + r * cos(a), by + r * sin(a));
+    }
+    glEnd();
+
+
+
+    glColor3f(0.62f * shade, 0.68f * shade, 0.76f * shade);
+    glBegin(GL_LINES);
+    glVertex2f(cx - 50, by + 18);
+    glVertex2f(cx + 50, by + 18);
+    glVertex2f(cx - 42, by + 36);
+    glVertex2f(cx + 42, by + 36);
+    glVertex2f(cx - 22, by);
+    glVertex2f(cx - 22, by + 50);
+    glVertex2f(cx + 18, by + 18);
+    glVertex2f(cx + 18, by + 55);
+    glVertex2f(cx - 48, by + 18);
+    glVertex2f(cx - 34, by + 36);
+    glVertex2f(cx + 44, by + 18);
+    glVertex2f(cx + 32, by + 36);
+    glEnd();
+
+
+
+    glColor3f(0.20f, 0.25f, 0.35f);
+    glBegin(GL_TRIANGLE_FAN);
+    glVertex2f(cx, by);
+    for (i = 0; i <= 100; i++) {
+        float a = PI * i / 100.0f;
+        glVertex2f(cx + 19 * cos(a), by + 24 * sin(a));
+    }
+    glEnd();
+
+
+
+    glColor3f(0.95f * shade, 0.97f * shade, 1.0f * shade);
+    drawRectangle(cx - r - 5, by - 3, cx + r + 5, by + 2);
+}
+
+
+
+void drawPond(void) {
+    float shade = isDay ? 1.0f : 0.5f;
+    int i;
+
+
+
+    glColor3f(0.20f * shade, 0.48f * shade, 0.78f * shade);
+    glBegin(GL_POLYGON);
+    glVertex2f(180, 58);
+    glVertex2f(250, 88);
+    glVertex2f(490, 92);
+    glVertex2f(590, 72);
+    glVertex2f(620, 48);
+    glVertex2f(540, 30);
+    glVertex2f(275, 28);
+    glEnd();
+
+
+
+    glColor3f(0.62f * shade, 0.80f * shade, 0.92f * shade);
+    for (i = 0; i < 8; i++) {
+        float x = 230.0f + i * 42.0f;
+        float y = 48.0f + (i % 3) * 11.0f;
+        glBegin(GL_LINES);
+        glVertex2f(x, y);
+        glVertex2f(x + 28, y);
+        glEnd();
+    }
+
+
+
+    glColor3f(0.92f * shade, 0.95f * shade, 1.0f * shade);
+    drawCircle(635, 48, 20);
+    drawCircle(660, 54, 16);
+    drawCircle(705, 52, 18);
+}
+
+
+
+void drawSnowman(void) {
+    float shade = isDay ? 1.0f : 0.8f;
+    float sx = 620.0f;
+    float sy = 104.0f;
+
+
+
+    glColor3f(0.95f * shade, 0.97f * shade, 1.0f * shade);
+    drawCircle(sx, sy + 16, 20);
+    drawCircle(sx, sy + 41, 14);
+    drawCircle(sx, sy + 61, 10);
+
+
+
+    glColor3f(0.15f, 0.15f, 0.18f);
+    drawRectangle(sx - 10, sy + 64, sx + 10, sy + 79);
+    drawRectangle(sx - 14, sy + 64, sx + 14, sy + 67);
+
+
+
+    glColor3f(0.1f, 0.1f, 0.1f);
+    drawCircle(sx - 4, sy + 63, 1.5f);
+    drawCircle(sx + 4, sy + 63, 1.5f);
+
+
+
+    glColor3f(1.0f, 0.5f, 0.1f);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(sx, sy + 60);
+    glVertex2f(sx + 13, sy + 58);
+    glVertex2f(sx, sy + 56);
+    glEnd();
+
+
+
+    glColor3f(0.36f, 0.20f, 0.08f);
+    glBegin(GL_LINES);
+    glVertex2f(sx - 13, sy + 42);
+    glVertex2f(sx - 35, sy + 53);
+    glVertex2f(sx - 25, sy + 48);
+    glVertex2f(sx - 31, sy + 59);
+    glVertex2f(sx + 13, sy + 42);
+    glVertex2f(sx + 32, sy + 52);
+    glVertex2f(sx + 25, sy + 48);
+    glVertex2f(sx + 31, sy + 59);
+    glEnd();
+
+
+
+    glColor3f(0.1f, 0.1f, 0.1f);
+    drawCircle(sx, sy + 39, 1.5f);
+    drawCircle(sx, sy + 32, 1.5f);
+    drawCircle(sx, sy + 24, 1.5f);
+}
+
+
+
+void drawFence(void) {
+    int i;
+    float shade = isDay ? 1.0f : 0.5f;
+    float sc = isDay ? 1.0f : 0.7f;
+
+
+
+    // Leafless winter tree
+    glColor3f(0.42f * shade, 0.26f * shade, 0.10f * shade);
+    drawRectangle(48, 186, 58, 318);
+    glLineWidth(3);
+    glBegin(GL_LINES);
+    glVertex2f(53, 300);
+    glVertex2f(24, 332);
+    glVertex2f(53, 288);
+    glVertex2f(85, 318);
+    glVertex2f(53, 268);
+    glVertex2f(22, 286);
+    glVertex2f(53, 254);
+    glVertex2f(86, 276);
+    glVertex2f(28, 327);
+    glVertex2f(15, 342);
+    glVertex2f(78, 312);
+    glVertex2f(96, 330);
+    glVertex2f(30, 283);
+    glVertex2f(14, 298);
+    glVertex2f(78, 272);
+    glVertex2f(100, 286);
+    glEnd();
+    glLineWidth(1);
+    glColor3f(0.94f * sc, 0.96f * sc, 1.0f * sc);
+    drawRectangle(44, 186, 62, 191);
+    drawCircle(53, 320, 7);
+
+
+
+// Pine tree (correct stacked structure)
+
+
+
+// trunk
+glColor3f(0.35f * shade, 0.22f * shade, 0.10f * shade);
+drawRectangle(444, 186, 456, 260);
+
+
+
+// ================= BOTTOM (largest) =================
+glColor3f(0.05f * shade, 0.38f * shade, 0.12f * shade);
+glBegin(GL_TRIANGLES);
+glVertex2f(450, 260);   // top of layer
+glVertex2f(400, 200);   // left base
+glVertex2f(500, 200);   // right base
+glEnd();
+
+
+
+// ================= MIDDLE =================
+glColor3f(0.06f * shade, 0.45f * shade, 0.14f * shade);
+glBegin(GL_TRIANGLES);
+glVertex2f(450, 300);
+glVertex2f(410, 240);
+glVertex2f(490, 240);
+glEnd();
+
+
+
+// ================= TOP (smallest, should be highest) =================
+glColor3f(0.08f * shade, 0.55f * shade, 0.16f * shade);
+glBegin(GL_TRIANGLES);
+glVertex2f(450, 320);   // highest point
+glVertex2f(425, 280);
+glVertex2f(475, 280);
+glEnd();
+
+
+
+// snow caps
+glColor3f(0.94f * sc, 0.96f * sc, 1.0f * sc);
+drawCircle(450, 338, 5);
+drawCircle(430, 300, 4);
+drawCircle(470, 300, 4);
+    // Bench
+    glColor3f(0.34f * shade, 0.22f * shade, 0.12f * shade);
+    drawRectangle(505, 147, 590, 153);
+    drawRectangle(508, 128, 587, 134);
+    drawRectangle(508, 138, 587, 144);
+    glColor3f(0.18f * shade, 0.18f * shade, 0.18f * shade);
+    drawRectangle(518, 112, 523, 147);
+    drawRectangle(572, 112, 577, 147);
+
+
+
+    glColor3f(0.90f * sc, 0.94f * sc, 1.0f * sc);
+    drawRectangle(500, 153, 593, 157);
+
+
+
+    // Gift boxes
+    glColor3f(0.85f, 0.05f, 0.08f);
+    drawRectangle(742, 90, 780, 125);
+    glColor3f(0.95f, 0.80f, 0.08f);
+    drawRectangle(758, 90, 764, 125);
+    drawRectangle(742, 105, 780, 111);
+    glBegin(GL_TRIANGLES);
+    glVertex2f(761, 125);
+    glVertex2f(748, 140);
+    glVertex2f(754, 125);
+    glVertex2f(761, 125);
+    glVertex2f(774, 140);
+    glVertex2f(768, 125);
+    glEnd();
+
+
+
+    glColor3f(0.95f, 0.78f, 0.05f);
+    drawRectangle(705, 82, 735, 112);
+    glColor3f(0.78f, 0.04f, 0.10f);
+    drawRectangle(717, 82, 723, 112);
+    drawRectangle(705, 94, 735, 100);
+}
+
+
+
+void drawLampPost(void) {
+    int i;
+    float lampX[4] = { 115.0f, 285.0f, 505.0f, 675.0f };
+    float shade = isDay ? 1.0f : 0.6f;
+
+
+
+    for (i = 0; i < 4; i++) {
+        float x = lampX[i];
+
+
+
+        if (lampOn && !isDay) {
+            glBegin(GL_TRIANGLES);
+            glColor3f(0.62f, 0.52f, 0.16f);
+            glVertex2f(x + 19, 263);
+            glColor3f(0.12f, 0.11f, 0.04f);
+            glVertex2f(x - 12, 193);
+            glColor3f(0.12f, 0.11f, 0.04f);
+            glVertex2f(x + 50, 193);
+            glEnd();
+
+
+
+            glBegin(GL_TRIANGLES);
+            glColor3f(0.90f, 0.72f, 0.18f);
+            glVertex2f(x + 19, 263);
+            glColor3f(0.24f, 0.20f, 0.08f);
+            glVertex2f(x + 3, 198);
+            glColor3f(0.24f, 0.20f, 0.08f);
+            glVertex2f(x + 35, 198);
+            glEnd();
+        }
+
+
+
+        glColor3f(0.35f * shade, 0.35f * shade, 0.38f * shade);
+        drawRectangle(x, 195, x + 5, 268);
+        drawRectangle(x - 7, 191, x + 12, 195);
+
+
+
+        glBegin(GL_QUADS);
+        glVertex2f(x + 2, 265);
+        glVertex2f(x + 18, 262);
+        glVertex2f(x + 18, 264);
+        glVertex2f(x + 2, 267);
+        glEnd();
+
+
+
+        glColor3f(0.40f * shade, 0.40f * shade, 0.42f * shade);
+        drawRectangle(x + 12, 257, x + 26, 265);
+
+
+
+        if (lampOn) glColor3f(1.0f, 0.88f, 0.30f);
+        else glColor3f(0.36f, 0.36f, 0.26f);
+        drawRectangle(x + 14, 259, x + 24, 263);
+
+
+
+        glColor3f(0.20f * shade, 0.20f * shade, 0.22f * shade);
+        drawRectangle(x + 10, 255, x + 28, 258);
+    }
+}
+
+
+
+void drawCar(float cx, float cy, float scale, float r, float g, float b) {
+    float shade = isDay ? 1.0f : 0.7f;
+    float x = cx;
+    float y = cy;
+
+
+
+    glColor3f(r * shade, g * shade, b * shade);
+    drawRectangle(x, y, x + 65 * scale, y + 13 * scale);
+
+
+
+    glBegin(GL_QUADS);
+    glVertex2f(x + 14 * scale, y + 13 * scale);
+    glVertex2f(x + 48 * scale, y + 13 * scale);
+    glVertex2f(x + 44 * scale, y + 24 * scale);
+    glVertex2f(x + 18 * scale, y + 24 * scale);
+    glEnd();
+
+
+
+    glColor3f(0.60f * shade, 0.78f * shade, 0.88f * shade);
+    drawRectangle(x + 16 * scale, y + 14 * scale, x + 22 * scale, y + 23 * scale);
+    drawRectangle(x + 24 * scale, y + 14 * scale, x + 38 * scale, y + 23 * scale);
+
+
+
+    glColor3f(0.15f, 0.15f, 0.15f);
+    drawCircle(x + 14 * scale, y - 1 * scale, 6 * scale);
+    drawCircle(x + 52 * scale, y - 1 * scale, 6 * scale);
+
+
+
+    glColor3f(0.95f, 0.95f, 0.60f);
+    drawRectangle(x + 62 * scale, y + 2 * scale, x + 65 * scale, y + 7 * scale);
+
+
+
+    if (!isDay && lampOn) {
+        glColor3f(0.38f, 0.34f, 0.15f);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(x + 65 * scale, y + 3 * scale);
+        glVertex2f(x + 65 * scale, y + 8 * scale);
+        glVertex2f(x + 95 * scale, y + 5 * scale);
+        glEnd();
+    }
+}
+
+
+
+void drawBus(float bx) {
+    int i;
+    float shade = isDay ? 1.0f : 0.7f;
+    float x = bx;
+    float y = 230.0f;
+
+
+
+    glColor3f(0.85f * shade, 0.65f * shade, 0.10f * shade);
+    drawRectangle(x, y, x + 120, y + 40);
+    drawRectangle(x + 10, y + 40, x + 110, y + 65);
+
+
+
+    glColor3f(0.50f * shade, 0.70f * shade, 0.90f * shade);
+    for (i = 0; i < 4; i++) {
+        drawRectangle(x + 15 + i * 25, y + 42, x + 35 + i * 25, y + 62);
+    }
+
+
+
+    glColor3f(0.15f, 0.15f, 0.15f);
+    drawCircle(x + 20, y - 2, 8);
+    drawCircle(x + 100, y - 2, 8);
+
+
+
+    glColor3f(0.95f, 0.95f, 0.60f);
+    drawRectangle(x + 117, y + 10, x + 120, y + 25);
+
+
+
+    if (!isDay && lampOn) {
+        glColor3f(0.38f, 0.34f, 0.15f);
+        glBegin(GL_TRIANGLES);
+        glVertex2f(x + 120, y + 10);
+        glVertex2f(x + 120, y + 25);
+        glVertex2f(x + 180, y + 17);
+        glEnd();
+    }
+}
+
+
+
+void drawSnowfall(void) {
+    int i;
+
+
+
+    if (!snowOn) return;
+
+
+
+    glColor3f(1.0f, 1.0f, 1.0f);
+    for (i = 0; i < MAX_SNOW; i++) {
+        glPointSize(snowflakes[i][3]);
+        glBegin(GL_POINTS);
+        glVertex2f(snowflakes[i][0], snowflakes[i][1]);
+        glEnd();
+    }
+    glPointSize(1.0f);
+}
+
+
+
+void drawSmoke(void) {
+    int i;
+
+
+
+    if (!fireplaceOn) return;
+
+
+
+    for (i = 0; i < MAX_SMOKE; i++) {
+        float shade = 0.40f + smoke[i][2] * 0.04f;
+        glColor3f(shade, shade, shade + 0.05f);
+        drawCircle(smoke[i][0], smoke[i][1], 4.0f + smoke[i][2]);
+    }
+}
+
+
+
+void drawFog(void)
+{
+    if (!fogOn) return;
+
+
+
+    // Enable transparency
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+
+
+    // Upper fog layer (lighter opacity)
+    glColor4f(0.52f, 0.56f, 0.62f, 0.18f);
+    drawRectangle(0, 0, 800, 600);
+
+
+
+    // Lower dense fog layer
+    glColor4f(0.62f, 0.66f, 0.72f, 0.25f);
+    drawRectangle(0, 0, 800, 300);
+
+
+
+    glDisable(GL_BLEND);
+}
+
+
+
+void display(void) {
+    glClear(GL_COLOR_BUFFER_BIT);
+
+
+
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0.0, 800.0, 0.0, 600.0);
+
+
+
+    glMatrixMode(GL_MODELVIEW);
+    glLoadIdentity();
+
+
+
+    drawSky();
+    drawSunOrMoon();
+    drawStars();
+    drawAurora();
+    drawClouds();
+    drawMountains();
+    drawGround();
+    drawRiver();
+    drawBoat();
+    drawRoad();
+    draw3DHouse(40, 130, 80, 55, 0.60f, 0.42f, 0.28f, 0.35f, 0.15f, 0.10f, 1, 50.0f);
+    draw3DHouse(175, 142, 58, 40, 0.18f, 0.30f, 0.58f, 0.15f, 0.18f, 0.42f, 1, 20.0f);
+    draw3DHouse(300, 136, 62, 44, 0.65f, 0.15f, 0.12f, 0.50f, 0.10f, 0.05f, 1, 25.0f);
+    drawIgloo();
+    drawPond();
+    drawSnowman();
+     drawBus(busX);
+    drawCar(car1X, 250.0f, 1.0f, 0.12f, 0.28f, 0.58f);
+    drawCar(car2X, 210.0f, 0.8f, 0.12f, 0.55f, 0.12f);
+    drawFence();
+    drawLampPost();
+
+
+
+    drawSmoke();
+    drawSnowfall();
+    drawFog();
+
+
+
+    glutSwapBuffers();
+}
+
+
+
+void update(int value) {
+    int i;
+    frame++;
+
+
+
+    if (snowOn) {
+        for (i = 0; i < MAX_SNOW; i++) {
+            snowflakes[i][1] -= snowflakes[i][2];
+            if (windOn) snowflakes[i][0] += 1.5f;
+            snowflakes[i][0] += sin(frame * 0.05f + i) * 0.25f;
+
+
+
+            if (snowflakes[i][1] < -10) {
+                snowflakes[i][1] = 610.0f;
+                snowflakes[i][0] = (float)((i * 47 + frame * 3) % 800);
+            }
+            if (snowflakes[i][0] > 810) snowflakes[i][0] = -10;
+            if (snowflakes[i][0] < -10) snowflakes[i][0] = 810;
+        }
+    }
+
+
+
+    if (carMoving) {
+        car1X += 1.6f;
+        if (car1X > 830) car1X = -100;
+        car2X += 2.2f;
+        if (car2X > 830) car2X = -100;
+        busX += 1.0f;
+        if (busX > 950) busX = -300;
+    }
+
+
+
+  boatX -= 0.65f;
+
+
+
+if (boatX < -90)
+    boatX = 850;
+    boat2X -= 0.55f;
+    if (boat2X < -90) boat2X = 850;
+
+
+
+
+
+    cloudShift += 0.28f;
+    if (cloudShift > 1050) cloudShift = 0.0f;
+
+
+
+    auroraPhase += 0.018f;
+
+
+
+    if (fireplaceOn) {
+        for (i = 0; i < MAX_SMOKE; i++) {
+            smoke[i][1] += 0.5f;
+            smoke[i][0] += sin(frame * 0.05f + i) * 0.2f;
+            smoke[i][2] += 0.05f;
+
+
+
+            if (smoke[i][2] > 8.0f || smoke[i][1] > smoke[i][4] + 150.0f) {
+                smoke[i][0] = smoke[i][3];
+                smoke[i][1] = smoke[i][4];
+                smoke[i][2] = 0.0f;
+            }
+        }
+    }
+
+
+
+    glutPostRedisplay();
+    glutTimerFunc(30, update, 0);
+}
+
+
+
+void handleKeypress(unsigned char key, int x, int y) {
+    switch (key) {
+        case 'd':
+        case 'D':
+            isDay = !isDay;
+            break;
+        case 's':
+        case 'S':
+            snowOn = !snowOn;
+            break;
+        case 'c':
+        case 'C':
+            carMoving = !carMoving;
+            break;
+        case 'w':
+        case 'W':
+            windOn = !windOn;
+            break;
+        case 'f':
+        case 'F':
+            fogOn = !fogOn;
+            break;
+        case 'a':
+        case 'A':
+            auroraOn = !auroraOn;
+            break;
+        case 'l':
+        case 'L':
+            lampOn = !lampOn;
+            break;
+        case 'p':
+        case 'P':
+            fireplaceOn = !fireplaceOn;
+            break;
+    }
+    glutPostRedisplay();
+}
+
+
+
+void reshape(GLsizei width, GLsizei height) {
+    if (height == 0) height = 1;
+    glViewport(0, 0, width, height);
+    glMatrixMode(GL_PROJECTION);
+    glLoadIdentity();
+    gluOrtho2D(0.0, 800.0, 0.0, 600.0);
+    glMatrixMode(GL_MODELVIEW);
+}
+
+
+
+int main(int argc, char** argv) {
+    glutInit(&argc, argv);
+    glutInitDisplayMode(GLUT_DOUBLE | GLUT_RGB);
+    glutInitWindowSize(960, 540);
+    glutInitWindowPosition(100, 100);
+    glutCreateWindow("Interactive Winter Season");
+    init();
+    glutDisplayFunc(display);
+    glutReshapeFunc(reshape);
+    glutKeyboardFunc(handleKeypress);
+    glutTimerFunc(30, update, 0);
+    glutMainLoop();
+    return 0;
+}
+
+
